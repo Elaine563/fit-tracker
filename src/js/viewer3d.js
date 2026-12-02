@@ -78,13 +78,14 @@ const avatarFile = (() => {
   return {get: () => tx('readonly', s => s.get(key())), set: buf => tx('readwrite', s => s.put(buf, key())), del: () => tx('readwrite', s => s.delete(key()))};
 })();
 function forgetBody(body){ const rec = V.bodies[body]; if(!rec) return; if(rec.model && V.model === rec.model){ V.scene.remove(rec.model); V.model = null; V.ready = false; V.body = null; } delete V.bodies[body]; }
+const GLOW = {value: 1}; // pulses 0..1 so the working muscles catch the eye
 function glowMat(om){
   const m = om.clone(); m.skinning = true; m.vertexColors = true;
   if(m.map) m.map.encoding = THREE.sRGBEncoding;
   if(m.roughness !== undefined && !m.roughnessMap) m.roughness = Math.max(m.roughness, 0.5);
   if(m.metalness !== undefined){ m.metalness = 0; m.metalnessMap = null; } // skin, hair and cloth are not metal
   if(m.envMapIntensity !== undefined) m.envMapIntensity = 0.7;
-  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#ifdef USE_COLOR\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.36, 0.12), vColor.r * 0.78);\n totalEmissiveRadiance += vec3(0.55, 0.12, 0.02) * vColor.r;\n#endif'); };
+  m.onBeforeCompile = sh => { sh.uniforms.uGlow = GLOW; sh.fragmentShader = 'uniform float uGlow;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#ifdef USE_COLOR\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.2, 0.02), vColor.r * 0.95);\n totalEmissiveRadiance += vec3(0.75, 0.1, 0.0) * vColor.r * (0.35 + 0.65 * uGlow);\n#endif'); };
   return m;
 }
 const MAX_TEX = 2048; // phones run out of GPU memory on 4K avatar textures
@@ -98,7 +99,10 @@ function onModel(body, g){
   // normalise size from the skeleton (bounding boxes of skinned meshes can be in raw cm units): some exports are in centimetres
   const bh = () => findBone(model, 'Head').getWorldPosition(new THREE.Vector3()).y - findBone(model, 'LeftFoot').getWorldPosition(new THREE.Vector3()).y;
   let h = bh(); if(h > 3 || h < 0.8){ model.scale.multiplyScalar(1.5 / h); model.updateMatrixWorld(true); h = bh(); }
-  const top = findBone(model, 'Head').getWorldPosition(new THREE.Vector3()).y + h * 0.16;
+  // top of the figure in the same space muscleRegions() measures in (mesh vertices × mesh world matrix), across all body meshes
+  let top = -Infinity; const v = new THREE.Vector3();
+  model.traverse(o => { if(!o.isSkinnedMesh || /Eye|Teeth|eye|teeth|Joints/.test(o.name)) return; const P = o.geometry.attributes.position;
+    for(let i = 0; i < P.count; i += 5){ v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); if(v.y > top) top = v.y; } });
   rec.surfaces = [];
   model.traverse(o => { if(!o.isMesh) return; o.castShadow = true; o.frustumCulled = false;
     if(o.name === 'Beta_Joints'){ o.material = new THREE.MeshStandardMaterial({skinning:true, color:0x2a2c31, roughness:0.4, metalness:0.3}); return; }
@@ -229,7 +233,16 @@ function setupDemo_(name){
   if(eq.band){ const b = cylY(0.012, 1, V.mat.band, 8); V.dyn.add(b); V.updaters.push(() => link(b, R.world('LeftLeg').add(new THREE.Vector3(0, 0.08, 0)), R.world('RightLeg').add(new THREE.Vector3(0, 0.08, 0)))); }
   if(eq.db){
     const q = new THREE.Quaternion(), fwd = new THREE.Vector3();
-    const mk = (side) => { const d = dumbbell(); V.dyn.add(d); V.updaters.push(() => { const h = R.bones[side + 'Hand']; h.getWorldQuaternion(q); const p = h.getWorldPosition(new THREE.Vector3());
+    // grip from the hand's own finger bones (works for any rig): centre of the palm, handle across the knuckles
+    const palm = side => { const H = R.bones[side + 'Hand'], i1 = findBone(V.model, side + 'HandIndex1'), m1 = findBone(V.model, side + 'HandMiddle1'), p1 = findBone(V.model, side + 'HandPinky1') || findBone(V.model, side + 'HandRing1');
+      if(!H || !i1 || !m1 || !p1) return null;
+      const h = H.getWorldPosition(new THREE.Vector3()), m = m1.getWorldPosition(new THREE.Vector3()), a = i1.getWorldPosition(new THREE.Vector3()), b = p1.getWorldPosition(new THREE.Vector3());
+      const across = a.sub(b).normalize(), along = m.clone().sub(h), len = along.length(); along.normalize();
+      const out = new THREE.Vector3().crossVectors(along, across).normalize(); if(side === 'Right') out.negate();
+      return {pos: h.clone().addScaledVector(along, len * 0.85).addScaledVector(out, -len * 0.35), axis: across}; };
+    const mk = (side) => { const d = dumbbell(); V.dyn.add(d); V.updaters.push(() => { const g = palm(side);
+      if(g){ d.position.copy(g.pos); d.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), g.axis); return; }
+      const h = R.bones[side + 'Hand']; h.getWorldQuaternion(q); const p = h.getWorldPosition(new THREE.Vector3());
       p.add(new THREE.Vector3(side === 'Left' ? 0.075 : -0.075, -0.02, 0).applyQuaternion(q)); d.position.copy(p); d.quaternion.copy(q); }); };
     if(eq.db === 'hands'){ mk('Left'); mk('Right'); }
     else if(eq.db === 'right') mk('Right');
@@ -276,6 +289,7 @@ function frame(now){
     if(V.playing) V.t += dt * V.speed * V.anim;
     const ph = (1 - Math.cos(V.t * Math.PI * 2 / 2.8)) / 2;
     const ex = EX[V.cur] || {};
+    GLOW.value = 0.5 + 0.5 * Math.sin(now / 260);
     if(V.cur === '__avatar' && !V.dragging) V.az += dt * 0.35;
     try {
       applyPose(V.driver, lerpPose(V.A, V.B, ph), THREE); V.rt.pose(true); V.rt.ground(ex.ground || 'min', ex.ground === 'anchor' ? V.anchor : ex.gy);

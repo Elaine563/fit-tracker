@@ -261,7 +261,8 @@ function scorePlans(){
     out[id] = Math.max(5, Math.min(99, Math.round(s))); }
   return out;
 }
-const creatorPct = (c, sc) => { const s = prof().sex; return Math.max(5, Math.min(99, (sc[c.plan] ?? 50) + (s && s !== 'x' && c.g ? (c.g === s ? 6 : -6) : 0))); };
+// gender matters for who you'd want to follow: same-gender creators rank clearly higher (no change for 'prefer not to say')
+const creatorPct = (c, sc) => { const s = prof().sex; return Math.max(5, Math.min(99, (sc[c.plan] ?? 50) + (s && s !== 'x' && c.g ? (c.g === s ? 14 : -18) : 0))); };
 render.match = () => {
   const sc = scorePlans();
   const list = CREATORS.map(c => ({...c, pct: creatorPct(c, sc)})).sort((a, b) => b.pct - a.pct);
@@ -487,6 +488,7 @@ render.profile = () => {
   const rows = [['lang', t('st_lang'), LANG === 'zh' ? '中文' : 'English'], ['rest', t('st_rest'), state.restSec + 's'], ['editor', t('st_editor'), ''], ['import', t('imp_entry'), ''], ['community', t('st_community'), ''], ['avatar', t('st_avatar'), ''], ['backup', t('st_backup'), ''], ['signout', t('st_signout'), ''], ['delete', t('st_delete'), '']];
   $('#pf-settings').innerHTML = rows.map(([k, l, v], i) => `<button type="button" class="row" data-set="${k}" style="width:100%;padding:15px 16px;text-align:left;${i ? 'border-top:1px solid var(--line)' : ''}"><span style="flex:1">${l}</span><span class="mut3">${v}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8C96A5" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg></button>`).join('');
   $('#io').value = JSON.stringify(state, null, 2);
+  $('#pf-ver').textContent = 'Fit Tracker ' + (window.APP_VERSION || 'dev');
 };
 $('#pf-settings').addEventListener('click', e => { const b = e.target.closest('[data-set]'); if (!b) return; const k = b.dataset.set;
   if (k === 'lang') setLang(LANG === 'zh' ? 'en' : 'zh');

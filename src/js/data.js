@@ -112,6 +112,18 @@ const PLANS = {
 
 /* ================= creators (facts + links; programs are similar-style, not official) ================= */
 const CREATORS = [
+ {id:'krissy', g:'f', name:'Krissy Cela', handle:'@krissycela', ini:'KC', bg:'linear-gradient(135deg,#f472b6,#7c2d6b)', plan:'home3',
+  title:{zh:'EvolveYou（原 Tone & Sculpt）创始人',en:'Founder of EvolveYou (formerly Tone & Sculpt)'},
+  why:{zh:'以短时间的循环塑形训练出名，在家也能练。这套居家哑铃 3 天课表思路相近。',en:'Known for short, circuit-style sculpt workouts you can do at home. This 3-day dumbbell plan follows the same idea.'},
+  off:'https://www.evolveyou.app', offL:{zh:'EvolveYou app',en:'EvolveYou app'}},
+ {id:'whitney', g:'f', name:'Whitney Simmons', handle:'@whitneyysimmons', ini:'WS', bg:'linear-gradient(135deg,#fb923c,#9a3412)', plan:'ul4',
+  title:{zh:'Alive app 创始人 · 力量训练',en:'Creator of the Alive app · strength training'},
+  why:{zh:'她的课表重视渐进超负荷和匀称的体态。这套上下肢分化 4 天同样按这个思路加重量。',en:'Her programs focus on progressive overload and a balanced physique. This 4-day upper/lower split progresses the same way.'},
+  off:'https://aliveapp.co', offL:{zh:'Alive app',en:'Alive app'}},
+ {id:'kayla', g:'f', name:'Kayla Itsines', handle:'@kayla_itsines', ini:'KI', bg:'linear-gradient(135deg,#38bdf8,#1e40af)', plan:'fb3',
+  title:{zh:'Sweat app 联合创始人、首席教练',en:'Co-founder & head trainer, Sweat app'},
+  why:{zh:'Sweat 有 Strength with Kayla 等力量课表。想打基础，可以从这套每周 3 天全身训练开始。',en:'Sweat offers strength programs such as Strength with Kayla. To build a base, start with this 3-day full-body plan.'},
+  off:'https://sweat.com/programs', offL:{zh:'Sweat app',en:'Sweat app'}},
  {id:'cbum', g:'m', name:'Chris Bumstead', handle:'@cbum', ini:'CB', bg:'linear-gradient(135deg,#2b2b2b,#8a8a8a)', plan:'ppl5',
   title:{zh:'6 届 Classic Physique 奥赛冠军',en:'6× Classic Physique Mr. Olympia'},
   why:{zh:'经典健美路线。想增肌、练比例，可以从这套高训练量分化开始。',en:'Classic bodybuilding. If you want size and proportion, start with this higher-volume split.'},

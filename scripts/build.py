@@ -61,11 +61,16 @@ head = ('<link rel="manifest" href="manifest.webmanifest">'
 # offline: a service worker pre-caches every file; its version changes whenever any file changes
 files = sorted(str(f.relative_to(OUT)).replace('\\', '/') for f in OUT.rglob('*') if f.is_file() and f.name != 'index.html')
 digest = hashlib.sha1(html.encode() + b''.join((OUT / f).read_bytes() for f in files)).hexdigest()[:10]
+import datetime
+version = datetime.datetime.now(datetime.timezone.utc).strftime('%Y.%m.%d-') + digest[:6]
+html = html.replace('<head>', f'<head><script>window.APP_VERSION={json.dumps(version)};</script>', 1)
 (OUT / 'sw.js').write_text(f'''const CACHE = 'fit-{digest}';
 const FILES = {json.dumps(['./', 'index.html'] + files)};
 self.addEventListener('install', e => {{ e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); }});
 self.addEventListener('activate', e => {{ e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); }});
 self.addEventListener('fetch', e => {{ if (e.request.method !== 'GET') return;
+  // the page itself: network first (so updates show up immediately), cached copy when offline
+  if (e.request.mode === 'navigate') {{ e.respondWith(fetch(e.request).then(r => {{ const c = r.clone(); caches.open(CACHE).then(k => k.put('index.html', c)); return r; }}).catch(() => caches.match('index.html'))); return; }}
   e.respondWith(caches.match(e.request, {{ignoreSearch: true}}).then(r => r || fetch(e.request))); }});
 ''')
 sw = ("<script>if('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor){"
