@@ -37,8 +37,11 @@ assert 'cdnjs' not in html and 'jsdelivr' not in html and 'fonts.googleapis' not
 shutil.copytree(SRC / 'assets', OUT / 'assets')
 shutil.copytree(SRC / 'vendor', OUT / 'vendor')
 
-glb = base64.b64encode((SRC / 'models' / 'simple.glb').read_bytes()).decode()
-(OUT / 'human-model.js').write_text(f'window.HUMAN_B64="{glb}";')
+raw = (SRC / 'models' / 'simple.glb').read_bytes()
+model_js = f'human-model.{hashlib.sha1(raw).hexdigest()[:8]}.js'   # versioned so an old page can never load a newer model
+(OUT / model_js).write_text('window.HUMAN_B64="' + base64.b64encode(raw).decode() + '";')
+html = html.replace("'human-model.js'", repr(model_js))
+(OUT / 'index.html').write_text(html, encoding='utf-8')
 
 # ---------- installable web app (iPhone "Add to Home Screen", Android Chrome install) ----------
 shutil.copytree(SRC / 'icons', OUT / 'icons')  # made by scripts/make_icons.py (same mark as the Android launcher icon)
@@ -65,8 +68,10 @@ self.addEventListener('activate', e => {{ e.waitUntil(caches.keys().then(ks => P
 self.addEventListener('fetch', e => {{ if (e.request.method !== 'GET') return;
   e.respondWith(caches.match(e.request, {{ignoreSearch: true}}).then(r => r || fetch(e.request))); }});
 ''')
-sw = ("<script>if('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor)"
-      "navigator.serviceWorker.register('sw.js').catch(()=>{});</script>")
+sw = ("<script>if('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor){"
+      "const had=!!navigator.serviceWorker.controller;let done=false;"
+      "navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!done){done=true;location.reload();}});"  # new version took over: reload once so page + files match
+      "navigator.serviceWorker.register('sw.js').catch(()=>{});}</script>")
 html = html.replace('</head>', head + '</head>', 1).replace('</body>', sw + '</body>', 1)
 (OUT / 'index.html').write_text(html, encoding='utf-8')
 

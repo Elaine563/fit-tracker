@@ -95,3 +95,5 @@ Object.assign(UI.zh, {a_show:'显示', a_hide:'隐藏', pw_len:'至少 8 位', p
   e_pw:'密码还没满足全部要求', e_name_long:'昵称太长了（最多 30 字）', e_locked:'错误次数太多，请 {s} 秒后再试。'});
 Object.assign(UI.en, {f_plan:'Similar plan', f_days:'Schedule', f_level:'Level', f_official:'Official source', visit_site:'Official site', follow_similar:'Follow plan'});
 Object.assign(UI.zh, {f_plan:'同类课表', f_days:'频率', f_level:'难度', f_official:'官方来源', visit_site:'官方网站', follow_similar:'跟练'});
+Object.assign(UI.en, {q_sex:'Gender', sex_f:'Female', sex_m:'Male', sex_x:'Prefer not to say', need_sex:'Please choose a gender option'});
+Object.assign(UI.zh, {q_sex:'性别', sex_f:'女', sex_m:'男', sex_x:'不透露', need_sex:'请选择性别选项'});

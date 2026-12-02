@@ -101,7 +101,7 @@ render.welcome = () => {
   $('#tw-end').classList.toggle('hidden', tourStep !== n + 1);
   $('#tw-nav').classList.toggle('hidden', !(tourStep >= 1 && tourStep <= n));
   $('#tw-endbtns').classList.toggle('hidden', tourStep !== n + 1);
-  $('#tw-skip').style.visibility = tourStep >= 1 && tourStep <= n ? 'visible' : 'hidden';
+  $('#tw-langseg').style.visibility = tourStep === 0 ? 'hidden' : 'visible';
   $$('[data-pick-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pickLang === LANG)));
   if (tourStep >= 1 && tourStep <= n) { const [ti, body, img] = T[tourStep - 1];
     $('#tw-count').textContent = `${tourStep} / ${n}`; $('#tw-title').textContent = ti; $('#tw-body').textContent = body;
@@ -222,7 +222,7 @@ $('#v-close').addEventListener('click', () => { if ($('#viewer').classList.conta
 
 /* ================= onboarding ================= */
 let onbStep = 1;
-const prof = () => Object.assign({goal:'lean', lv:'beg', days:'4', loc:'gym'}, state.profile);
+const prof = () => Object.assign({goal:'lean', lv:'beg', days:'4', loc:'gym', sex:''}, state.profile);
 render.onb = () => {
   const p = prof();
   $('#o-step').textContent = t('step', {a: onbStep, b: 2});
@@ -233,18 +233,20 @@ render.onb = () => {
   const goals = [['lean','🔥'],['muscle','💪'],['strength','🏋️'],['health','🧘']];
   $('#o-goals').innerHTML = goals.map(([g, e]) => { const on = p.goal === g; return `<button type="button" class="sq ${on ? '' : 'glass'}" data-goal="${g}" aria-pressed="${on}" style="text-align:left;padding:18px 16px;${on ? 'background:var(--ink);color:#fff;box-shadow:var(--shadow)' : ''}"><div class="between"><span style="font-size:26px">${e}</span><span class="circ" style="width:20px;height:20px;${on ? 'background:#fff' : 'border:1.5px solid var(--ink3)'}">${on ? '<svg width="12" height="12" viewBox="0 0 18 18"><path d="M4 9.5l3.2 3.2L14 5.5" fill="none" stroke="#1C2430" stroke-width="2.8" stroke-linecap="round"/></svg>' : ''}</span></div><div style="font-size:17px;font-weight:500;margin-top:10px">${t('g_' + g)}</div><div style="font-size:12px;opacity:.75;margin-top:4px">${t('g_' + g + '_d')}</div></button>`; }).join('');
   if (p.h) $('#o-h').value = p.h; if (p.w) $('#o-w').value = p.w;
+  $('#o-sex').innerHTML = [['f','sex_f'],['m','sex_m'],['x','sex_x']].map(([x, k]) => `<button type="button" class="chip ${p.sex === x ? 'on' : 'off'}" style="flex:1;justify-content:center;padding:12px" data-sex="${x}" aria-pressed="${p.sex === x}">${t(k)}</button>`).join('');
   $('#o-lv').innerHTML = ['beg','int','adv'].map(x => `<button type="button" class="chip ${p.lv === x ? 'on' : 'off'}" style="flex:1;justify-content:center;padding:12px" data-lv="${x}" aria-pressed="${p.lv === x}">${t(x)}</button>`).join('');
   $('#o-days').innerHTML = ['2','3','4','5','6'].map(x => `<button type="button" class="circ ${String(p.days) === x ? '' : 'glass'}" style="width:54px;height:54px;font-size:20px;font-weight:500;${String(p.days) === x ? 'background:var(--ink);color:#fff' : ''}" data-days="${x}" aria-pressed="${String(p.days) === x}">${x}</button>`).join('');
   $('#o-loc').innerHTML = ['gym','home'].map(x => { const on = p.loc === x; return `<button type="button" class="sq row ${on ? '' : 'glass'}" data-loc="${x}" aria-pressed="${on}" style="padding:14px;text-align:left;${on ? 'background:var(--ink);color:#fff' : ''}"><span style="font-size:20px">${x === 'gym' ? '🏋️' : '🏠'}</span><span><b style="font-weight:500">${t(x)}</b><br><span style="font-size:12px;opacity:.7">${t(x + '_d')}</span></span></button>`; }).join('');
 };
 $('#v-onb').addEventListener('click', e => {
-  const b = e.target.closest('[data-goal],[data-lv],[data-days],[data-loc]'); if (!b) return;
-  const k = Object.keys(b.dataset).find(x => ['goal','lv','days','loc'].includes(x));
+  const b = e.target.closest('[data-goal],[data-lv],[data-days],[data-loc],[data-sex]'); if (!b) return;
+  const k = Object.keys(b.dataset).find(x => ['goal','lv','days','loc','sex'].includes(x));
   state.profile = Object.assign(prof(), {[k]: b.dataset[k]}); persist(); render.onb();
 });
 $('#o-back').addEventListener('click', () => { onbStep = 1; render.onb(); });
 $('#o-next').addEventListener('click', () => {
   if (onbStep === 1) { onbStep = 2; return render.onb(); }
+  if (!prof().sex) return toast(t('need_sex'));
   state.profile = Object.assign(prof(), {h: +$('#o-h').value || undefined, w: +$('#o-w').value || undefined}); persist();
   matchFrom = 'onb'; go('match');
 });
@@ -259,9 +261,10 @@ function scorePlans(){
     out[id] = Math.max(5, Math.min(99, Math.round(s))); }
   return out;
 }
+const creatorPct = (c, sc) => { const s = prof().sex; return Math.max(5, Math.min(99, (sc[c.plan] ?? 50) + (s && s !== 'x' && c.g ? (c.g === s ? 6 : -6) : 0))); };
 render.match = () => {
   const sc = scorePlans();
-  const list = CREATORS.map(c => ({...c, pct: sc[c.plan] ?? 50})).sort((a, b) => b.pct - a.pct);
+  const list = CREATORS.map(c => ({...c, pct: creatorPct(c, sc)})).sort((a, b) => b.pct - a.pct);
   $('#m-head').textContent = matchFrom === 'onb' ? t('for_you') : t('all_creators');
   $('#m-cards').innerHTML = list.map(c => { const P = PLANS[c.plan], on = state.plan === c.plan && state.follows.includes(c.id), [a1, a2] = accents(c);
     const parts = c.name.split(' '), last = parts.pop();
@@ -307,7 +310,7 @@ render.home = () => {
     : `<div class="ov" style="background:linear-gradient(135deg,#5D7086,#2E3B4C)"></div><div class="in"><div style="font-size:15px">${t('today')}</div><div style="font-size:26px;margin:14px 0 6px">${t('rest_day')}</div><p style="opacity:.8;font-size:14px;margin:0">${t('rest_day_d')}</p></div>`;
   const sw = $('#h-swipe'); if (sw) bindSwipe(sw, () => { selDate = today(); go('workout'); });
   const sc = scorePlans();
-  const tiles = CREATORS.map(c => ({...c, pct: sc[c.plan] ?? 50})).sort((a, b) => b.pct - a.pct).map(c => { const [a1] = accents(c), parts = c.name.split(' '), last = parts.pop();
+  const tiles = CREATORS.map(c => ({...c, pct: creatorPct(c, sc)})).sort((a, b) => b.pct - a.pct).map(c => { const [a1] = accents(c), parts = c.name.split(' '), last = parts.pop();
     return `<button type="button" class="tile sq ed2" data-creator="${c.id}" style="--acc1:${a1.slice(0, 7)}"><span class="meta" style="align-self:flex-start;margin-top:6px">${t('match', {p: c.pct})}</span><span><span class="nm">${esc(parts.join(' '))}<b>${esc(last)}</b></span><span style="display:block;font-size:12px;opacity:.75;margin-top:6px">${esc(L(PLANS[c.plan].name))}</span><span class="dm" style="display:block;margin-top:8px">↗ ${esc(domainOf(c.off))}</span></span></button>`; });
   const imp = state.imports.map(im => `<button type="button" class="tile sq" data-imp="${im.id}"><span class="grad" style="background:linear-gradient(160deg,#AEBBCB,#4E5F73)"></span><span class="ini">📥</span><span class="scrim"></span><span class="meta m">${t('imp_mine')}</span><span class="txt"><b style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(im.creator || im.name)}</b><span style="font-size:12px;opacity:.8">${esc(im.name)}</span></span></button>`);
   const add = `<button type="button" class="tile sq glass" data-go="import" style="color:var(--ink);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center"><span class="circ" style="background:var(--ink);color:#fff;font-size:22px">＋</span><b style="font-weight:600">${t('imp_entry')}</b><span class="mut3">${t('imp_entry_d')}</span></button>`;
@@ -471,7 +474,7 @@ function streaks(){ const days = new Set(state.logs.filter(l => (l.pct ?? 1) > 0
 render.profile = () => {
   const u = state.user || {}; const p = prof(); const P = PLANS[state.plan]; const c = CREATORS.find(x => state.follows.includes(x.id));
   $('#pf-av').textContent = (u.name || 'E')[0].toUpperCase(); $('#pf-name').textContent = u.name || ''; $('#pf-name').title = u.email || '';
-  $('#pf-goal').textContent = `${t('g_' + (p.goal || 'lean'))} · ${t(p.lv || 'beg')}`;
+  $('#pf-goal').textContent = [p.sex && p.sex !== 'x' ? t('sex_' + p.sex) : '', t('g_' + (p.goal || 'lean')), t(p.lv || 'beg')].filter(Boolean).join(' · ');
   $('#pf-plan').textContent = t('following_plan', {n: (c ? c.name + ' · ' : '') + L(P.name)});
   const s = streaks(); const W1 = UI[LANG].wd1;
   $('#pf-streak').innerHTML = `<div class="between"><div><h1 class="hero" style="color:#fff;margin:0">${(s.cur === 1 && LANG === 'en' ? '1 day' : t('streak_days', {n: s.cur}))}</h1><div style="opacity:.7;font-size:12px">${t('streak_lbl', {b: s.best})}</div></div><span class="circ" style="width:56px;height:56px;background:var(--ember);font-size:24px">🔥</span></div>
