@@ -42,12 +42,7 @@ mask = base64.b64encode((SRC / 'models' / 'female-regions.png').read_bytes()).de
 (OUT / 'human-model.js').write_text(f'window.HUMAN_B64="{glb}";window.HUMAN_MASK="data:image/png;base64,{mask}";')
 
 # ---------- installable web app (iPhone "Add to Home Screen", Android Chrome install) ----------
-sys.path.insert(0, str(ROOT / 'scripts'))
-from make_icons import icon  # same mark as the Android launcher icon
-(OUT / 'icons').mkdir()
-for px in (180, 192, 512):
-    icon(px, ios=(px == 180)).save(OUT / 'icons' / f'icon-{px}.png')
-icon(512, maskable=True).save(OUT / 'icons' / 'icon-512-maskable.png')
+shutil.copytree(SRC / 'icons', OUT / 'icons')  # made by scripts/make_icons.py (same mark as the Android launcher icon)
 (OUT / 'manifest.webmanifest').write_text(json.dumps({
     'name': 'Fit Tracker', 'short_name': 'Fit Tracker', 'start_url': './index.html', 'scope': './',
     'display': 'standalone', 'orientation': 'portrait', 'background_color': '#E8EDF3', 'theme_color': '#E8EDF3',

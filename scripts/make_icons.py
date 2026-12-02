@@ -25,4 +25,7 @@ if __name__ == '__main__':
   for f in RES.glob('drawable*/splash.png'):
       w, h = Image.open(f).size; im = Image.new('RGB', (w, h), BG); d = ImageDraw.Draw(im)
       mark(d, w/2, h/2, min(w, h)*0.18, INK); im.save(f)
+  WEB = RES.parents[3] / 'src/icons'; WEB.mkdir(exist_ok=True)
+  for px in (180, 192, 512): icon(px, ios=(px == 180)).save(WEB / f'icon-{px}.png')
+  icon(512, maskable=True).save(WEB / 'icon-512-maskable.png')
   print('icons + splash written')
