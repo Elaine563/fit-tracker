@@ -5,7 +5,7 @@
 - Swaps CDN three.js / Google Fonts for the bundled copies in src/vendor, so the APK works offline.
 - Packs the 3D model (+ its recolour mask) into www/human-model.js as base64, loaded on first 3D use.
 """
-import base64, pathlib, re, shutil
+import base64, hashlib, json, pathlib, re, shutil, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC, OUT = ROOT / 'src', ROOT / 'www'
@@ -40,5 +40,40 @@ shutil.copytree(SRC / 'vendor', OUT / 'vendor')
 glb = base64.b64encode((SRC / 'models' / 'female.glb').read_bytes()).decode()
 mask = base64.b64encode((SRC / 'models' / 'female-regions.png').read_bytes()).decode()
 (OUT / 'human-model.js').write_text(f'window.HUMAN_B64="{glb}";window.HUMAN_MASK="data:image/png;base64,{mask}";')
+
+# ---------- installable web app (iPhone "Add to Home Screen", Android Chrome install) ----------
+sys.path.insert(0, str(ROOT / 'scripts'))
+from make_icons import icon  # same mark as the Android launcher icon
+(OUT / 'icons').mkdir()
+for px in (180, 192, 512):
+    icon(px, ios=(px == 180)).save(OUT / 'icons' / f'icon-{px}.png')
+icon(512, maskable=True).save(OUT / 'icons' / 'icon-512-maskable.png')
+(OUT / 'manifest.webmanifest').write_text(json.dumps({
+    'name': 'Fit Tracker', 'short_name': 'Fit Tracker', 'start_url': './index.html', 'scope': './',
+    'display': 'standalone', 'orientation': 'portrait', 'background_color': '#E8EDF3', 'theme_color': '#E8EDF3',
+    'icons': [{'src': 'icons/icon-192.png', 'sizes': '192x192', 'type': 'image/png'},
+              {'src': 'icons/icon-512.png', 'sizes': '512x512', 'type': 'image/png'},
+              {'src': 'icons/icon-512-maskable.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'}]}, indent=1))
+head = ('<link rel="manifest" href="manifest.webmanifest">'
+        '<link rel="apple-touch-icon" href="icons/icon-180.png">'
+        '<meta name="apple-mobile-web-app-capable" content="yes">'
+        '<meta name="mobile-web-app-capable" content="yes">'
+        '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
+        '<meta name="apple-mobile-web-app-title" content="Fit Tracker">'
+        '<meta name="theme-color" content="#E8EDF3">')
+# offline: a service worker pre-caches every file; its version changes whenever any file changes
+files = sorted(str(f.relative_to(OUT)).replace('\\', '/') for f in OUT.rglob('*') if f.is_file() and f.name != 'index.html')
+digest = hashlib.sha1(html.encode() + b''.join((OUT / f).read_bytes() for f in files)).hexdigest()[:10]
+(OUT / 'sw.js').write_text(f'''const CACHE = 'fit-{digest}';
+const FILES = {json.dumps(['./', 'index.html'] + files)};
+self.addEventListener('install', e => {{ e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); }});
+self.addEventListener('activate', e => {{ e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); }});
+self.addEventListener('fetch', e => {{ if (e.request.method !== 'GET') return;
+  e.respondWith(caches.match(e.request, {{ignoreSearch: true}}).then(r => r || fetch(e.request))); }});
+''')
+sw = ("<script>if('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor)"
+      "navigator.serviceWorker.register('sw.js').catch(()=>{});</script>")
+html = html.replace('</head>', head + '</head>', 1).replace('</body>', sw + '</body>', 1)
+(OUT / 'index.html').write_text(html, encoding='utf-8')
 
 print('www/ built:', sum(f.stat().st_size for f in OUT.rglob('*') if f.is_file()) // 1024, 'KB')

@@ -1,0 +1,34 @@
+// Screenshots of the web build in WebKit with iPhone 15 metrics, to compare against the Android app.
+import { webkit, devices } from 'playwright';
+import fs from 'fs';
+fs.mkdirSync('iphone-shots', { recursive: true });
+const browser = await webkit.launch();
+const ctx = await browser.newContext({ ...devices['iPhone 15'] });
+const pg = await ctx.newPage();
+const errors = [];
+pg.on('pageerror', e => errors.push(String(e)));
+let n = 0; const shot = async name => { await pg.waitForTimeout(400); await pg.screenshot({ path: `iphone-shots/${String(++n).padStart(2, '0')}-${name}.png` }); };
+const tap = sel => pg.locator(sel).first().click();
+await pg.goto('http://localhost:8080/index.html');
+await shot('language');
+await tap('[data-pick-lang=en]'); await shot('tour');
+await tap('#tw-skip'); await shot('welcome');
+await tap('#w-signup');
+await pg.fill('#a-name', 'Elaine'); await pg.fill('#a-email', 'elaine@test.com'); await pg.fill('#a-pw', 'secret1'); await pg.fill('#a-pw2', 'secret1');
+await shot('signup');
+await tap('#a-go'); await pg.waitForTimeout(12000); await shot('avatar');
+await tap('#av-save'); await shot('goal');
+await tap('#o-next'); await shot('about-you');
+await tap('#o-next'); await pg.waitForTimeout(500); await shot('match');
+await tap('#m-cards .mcard [data-follow]'); await pg.waitForTimeout(500); await shot('home');
+await pg.evaluate(() => window.__app.go('workout')); await tap('#k-days .chip');
+await pg.fill('[data-ei="0"][data-si="0"][data-k="kg"]', '40'); await pg.fill('[data-ei="0"][data-si="0"][data-k="reps"]', '12');
+await tap('[data-ei="0"][data-si="0"][data-k="done"]'); await shot('rest-timer');
+await tap('#r-skip'); await shot('workout');
+await pg.evaluate(() => window.__app.openDemo('臀推')); await pg.waitForTimeout(4000); await shot('3d-demo');
+await tap('#v-close'); await tap('#k-save');
+for (const r of ['progress', 'library', 'profile', 'import']) { await pg.evaluate(r => window.__app.go(r), r); await shot(r); }
+await pg.evaluate(() => window.__app.go('profile')); await tap('[data-set=lang]'); await pg.evaluate(() => window.__app.go('home')); await shot('home-zh');
+fs.writeFileSync('iphone-shots/errors.txt', errors.join('\n') || 'none');
+console.log('JS errors:', errors.length ? errors : 'none');
+await browser.close();

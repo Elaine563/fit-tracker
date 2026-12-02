@@ -1,0 +1,51 @@
+name: iPhone web app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write    # publish the iPhone screenshots
+  pages: write
+  id-token: write
+
+concurrency: { group: pages, cancel-in-progress: true }
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the web app into www/
+        run: python3 scripts/build.py
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: www }
+
+      # Open the build in Safari's engine (WebKit) at iPhone 15 size and screenshot the main screens
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: iPhone check (WebKit)
+        run: |
+          npm i --no-save playwright@1
+          npx playwright install --with-deps webkit
+          (cd www && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          sleep 1
+          node scripts/iphone_check.mjs
+      - name: Publish screenshots
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: iphone-check
+          name: iPhone check (latest screenshots)
+          prerelease: true
+          make_latest: false
+          files: iphone-shots/*.png
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
