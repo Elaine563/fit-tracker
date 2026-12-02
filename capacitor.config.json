@@ -1,0 +1,9 @@
+{
+  "appId": "com.elaine.fittracker",
+  "appName": "Fit Tracker",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#E8EDF3",
+    "adjustMarginsForEdgeToEdge": "force"
+  }
+}
