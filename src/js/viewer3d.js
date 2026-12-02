@@ -41,26 +41,36 @@ function initScene(){
   V.equip = new THREE.Group(); V.scene.add(V.equip);
   V.dyn = new THREE.Group(); V.scene.add(V.dyn);
 }
-/* --- avatar bodies: female (Mixamo "Michelle") and male (Ready Player Me sample), both retargeted from the same driver rig --- */
-const BODY_SRC = {female:['human-model.js','HUMAN_B64']}; // 'custom' = the user's own imported .glb (IndexedDB)
-const AV_DEFAULT = {body:'female', skin:'#7a4a2a', hair:'#1d1a18', top:'#c9ccd2', bottom:'#3a4350', acc:true, clean:false};
-const avatar = () => { const a = Object.assign({}, AV_DEFAULT, window.__avPreview || (typeof state !== 'undefined' && state && state.avatar) || {}); if(a.body !== 'custom') a.body = 'female'; return a; };
+/* --- avatar bodies: "simple" = the clean studio mannequin (Mixamo X Bot, as in the Figma v2 renders);
+       "custom" = the user's own rigged .glb (e.g. Avaturn), kept per account in IndexedDB --- */
+const BODY_SRC = {simple:['human-model.js','HUMAN_B64']};
+const AV_DEFAULT = {body:'simple'};
+const avatar = () => { const a = Object.assign({}, AV_DEFAULT, window.__avPreview || (typeof state !== 'undefined' && state && state.avatar) || {}); if(a.body !== 'custom') a.body = 'simple'; return a; };
 V.bodies = {};
 function loadModel(body){
   body = body || avatar().body;
   if(V.bodies[body]?.ready){ useBody(body); return; }
-  if(V.bodies[body]?.loading) return;
   if(typeof THREE === 'undefined' || !THREE.GLTFLoader){ stageMsg(t('load_fail')); return; }
-  initScene(); stageMsg(t('loading')); V.wantBody = body;
+  initScene(); V.wantBody = body;
+  if(V.bodies[body]?.loading) return;
+  stageMsg(t(body === 'custom' ? 'av_loading' : 'loading'));
   const rec = V.bodies[body] = {loading:true};
-  const fail = (e) => { rec.loading = false; delete V.bodies[body]; stageMsg(t(body === 'custom' ? 'av_bad' : 'load_fail')); if(body === 'custom' && V.onCustomFail) V.onCustomFail(e); };
+  const fail = (e) => { console.warn('avatar load failed', e); rec.loading = false; delete V.bodies[body];
+    if(body === 'custom'){ customFailed(); } else stageMsg(t('load_fail')); };
   const parse = buf => { try { new THREE.GLTFLoader().parse(buf, '', g => { try { onModel(body, g); } catch(e){ fail(e); } }, fail); } catch(e){ fail(e); } };
-  if(body === 'custom') return avatarFile.get().then(buf => buf ? parse(buf) : fail()).catch(fail);
+  if(body === 'custom') return avatarFile.get().then(buf => buf ? parse(buf) : fail('no file')).catch(fail);
   const go = () => { try{ const bin = atob(window[BODY_SRC[body][1]]), buf = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); parse(buf.buffer); } catch(e){ fail(e); } };
   if(window[BODY_SRC[body][1]]) return go();
   const sc = document.createElement('script'); sc.src = BODY_SRC[body][0]; sc.onerror = fail; sc.onload = go; document.head.appendChild(sc);
 }
-/* the user's own avatar file, kept per account in IndexedDB (too big for localStorage) */
+/* if an imported avatar can't be used, say so and carry on with the simple one so demos always play */
+function customFailed(){
+  toast(t('av_bad')); forgetBody('custom');
+  if(V.onCustomFail) V.onCustomFail();
+  else if(typeof state !== 'undefined' && state?.avatar?.body === 'custom'){ state.avatar = {body:'simple'}; persist(); }
+  window.__avPreview = window.__avPreview && Object.assign(window.__avPreview, {body:'simple'});
+  loadModel('simple');
+}
 const avatarFile = (() => {
   const db = () => new Promise((res, rej) => { const r = indexedDB.open('fit-avatars', 1); r.onupgradeneeded = () => r.result.createObjectStore('glb'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const key = () => (typeof state !== 'undefined' && state?.user?.email) || '_';
@@ -72,77 +82,50 @@ function glowMat(om){
   const m = om.clone(); m.skinning = true; m.vertexColors = true;
   if(m.map) m.map.encoding = THREE.sRGBEncoding;
   if(m.roughness !== undefined && !m.roughnessMap) m.roughness = Math.max(m.roughness, 0.5);
-  if(m.metalness !== undefined){ m.metalness = 0; m.metalnessMap = null; } // skin, hair and cloth are not metal (some exports bake gloss into the metal channel)
+  if(m.metalness !== undefined){ m.metalness = 0; m.metalnessMap = null; } // skin, hair and cloth are not metal
   if(m.envMapIntensity !== undefined) m.envMapIntensity = 0.7;
   m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#ifdef USE_COLOR\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.36, 0.12), vColor.r * 0.78);\n totalEmissiveRadiance += vec3(0.55, 0.12, 0.02) * vColor.r;\n#endif'); };
-  m.userData.origMap = m.map; m.userData.origColor = m.color ? m.color.clone() : null; return m;
+  return m;
 }
+const MAX_TEX = 2048; // phones run out of GPU memory on 4K avatar textures
+function shrinkTex(tex){ const img = tex && tex.image; if(!img || !img.width || Math.max(img.width, img.height) <= MAX_TEX) return;
+  const k = MAX_TEX / Math.max(img.width, img.height), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); tex.image = c; tex.needsUpdate = true; }
 function onModel(body, g){
   const rec = V.bodies[body], model = g.scene;
   model.updateMatrixWorld(true);
-  const top = new THREE.Box3().setFromObject(model).max.y;
-  rec.surfaces = []; rec.parts = {};
-  model.traverse(o => { if(!o.isMesh) return; o.castShadow = true; o.frustumCulled = false; rec.parts[o.name] = o;
-    if(!o.isSkinnedMesh || /Eye|Teeth/.test(o.name)) return;
+  if(!['Hips','Spine','LeftArm','LeftForeArm','LeftUpLeg','LeftLeg','RightArm','RightUpLeg'].every(n => findBone(model, n))) throw new Error('no humanoid rig');
+  // normalise size from the skeleton (bounding boxes of skinned meshes can be in raw cm units): some exports are in centimetres
+  const bh = () => findBone(model, 'Head').getWorldPosition(new THREE.Vector3()).y - findBone(model, 'LeftFoot').getWorldPosition(new THREE.Vector3()).y;
+  let h = bh(); if(h > 3 || h < 0.8){ model.scale.multiplyScalar(1.5 / h); model.updateMatrixWorld(true); h = bh(); }
+  const top = findBone(model, 'Head').getWorldPosition(new THREE.Vector3()).y + h * 0.16;
+  rec.surfaces = [];
+  model.traverse(o => { if(!o.isMesh) return; o.castShadow = true; o.frustumCulled = false;
+    if(o.name === 'Beta_Joints'){ o.material = new THREE.MeshStandardMaterial({skinning:true, color:0x2a2c31, roughness:0.4, metalness:0.3}); return; }
+    if(!o.isSkinnedMesh || /Eye|Teeth|eye|teeth/.test(o.name)) return;
+    ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'].forEach(k => shrinkTex(o.material[k]));
     o.material = glowMat(o.material);
+    if(o.name === 'Beta_Surface'){ o.material.color.set(0xd2d6dc); o.material.roughness = 0.46; }
     const regions = muscleRegions(THREE, o, top), n = o.geometry.attributes.position.count;
-    o.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); o.geometry.attributes.color.needsUpdate = true;
+    o.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     rec.surfaces.push({mesh:o, regions}); });
   rec.model = model;
-  if(!['Hips','LeftArm','LeftUpLeg','RightLeg','Spine'].every(n => findBone(model, n))) throw new Error('no humanoid rig');
   rec.driver = buildRig(THREE, {body:new THREE.MeshBasicMaterial(), metal:new THREE.MeshBasicMaterial()});
   rec.rt = makeRetarget(THREE, model, rec.driver);
+  // dry run: if this rig can't be posed, fail now rather than freezing the viewer later
+  applyPose(rec.driver, expandPose({}), THREE); rec.rt.pose(true); rec.rt.ground('min');
   rec.ready = true; rec.loading = false;
-  if(body === 'female' && window.HUMAN_MASK){ const img = new Image(); img.onload = () => { rec.mask = img; applyAvatar(); }; img.src = window.HUMAN_MASK; }
   if(V.wantBody === body) useBody(body);
 }
 function useBody(body){
   const rec = V.bodies[body]; if(!rec?.ready) return;
   if(V.model && V.model !== rec.model) V.scene.remove(V.model);
   V.model = rec.model; V.scene.add(V.model); V.driver = rec.driver; V.rt = rec.rt; V.surfaces = rec.surfaces; V.body = body;
-  V.ready = true; stageMsg(''); applyAvatar();
+  V.ready = true; stageMsg('');
   if(V.pending){ const p = V.pending; V.pending = null; p === '__avatar' ? setupAvatarPose() : setupDemo(p); }
   else if(V.cur) V.cur === '__avatar' ? setupAvatarPose() : setupDemo(V.cur);
 }
-/* recolour the female texture by region mask: 40 skin, 80 hair, 120 top, 160 bottoms, 200 red accessories, 240 trims */
-function recolourTexture(rec, av){
-  const mesh = rec.parts.Ch03, src = mesh.material.userData.origMap; if(!src || !rec.mask) return src;
-  const img = src.image, w = img.width, h = img.height, c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, w, h);
-  const mc = document.createElement('canvas'); mc.width = w; mc.height = h; const mx = mc.getContext('2d'); mx.drawImage(rec.mask, 0, 0, w, h); const m = mx.getImageData(0, 0, w, h).data;
-  const hex = s => [1,3,5].map(i => parseInt(s.slice(i, i + 2), 16));
-  const target = {40:hex(av.skin), 80:hex(av.hair), 120:hex(av.top), 160:hex(av.bottom)};
-  if(!av.acc){ target[200] = hex(av.hair); target[240] = hex(av.top); }
-  const sum = {}, cnt = {};
-  for(let i = 0; i < m.length; i += 4){ const r = m[i]; if(!target[r]) continue; const L = 0.3*d.data[i] + 0.59*d.data[i+1] + 0.11*d.data[i+2]; sum[r] = (sum[r] || 0) + L; cnt[r] = (cnt[r] || 0) + 1; }
-  for(let i = 0; i < m.length; i += 4){ const r = m[i], T = target[r]; if(!T) continue;
-    const k = (0.3*d.data[i] + 0.59*d.data[i+1] + 0.11*d.data[i+2]) / (sum[r] / cnt[r]);
-    d.data[i] = Math.min(255, T[0] * k); d.data[i+1] = Math.min(255, T[1] * k); d.data[i+2] = Math.min(255, T[2] * k); }
-  x.putImageData(d, 0, 0);
-  const tex = new THREE.CanvasTexture(c); tex.flipY = src.flipY; tex.encoding = THREE.sRGBEncoding; tex.wrapS = src.wrapS; tex.wrapT = src.wrapT; return tex;
-}
-function applyAvatar(){
-  const av = avatar(), rec = V.bodies[V.body || av.body]; if(!rec?.ready) return;
-  const clean = av.clean, CLEAN = new THREE.Color('#c9d0d8');
-  const set = (mesh, map, color) => { if(!mesh) return; mesh.material.map = map; mesh.material.color.set(color); mesh.material.needsUpdate = true; };
-  if(V.body === 'custom'){
-    rec.surfaces.forEach(({mesh}) => set(mesh, clean ? null : mesh.material.userData.origMap, clean ? CLEAN : (mesh.material.userData.origColor || '#ffffff')));
-  } else if(V.body === 'female' || (!V.body && av.body === 'female')){
-    const mesh = rec.parts.Ch03;
-    if(clean) set(mesh, null, CLEAN);
-    else { const key = JSON.stringify([av.skin, av.hair, av.top, av.bottom, av.acc]);
-      if(rec.texKey !== key){ rec.texKey = key; if(rec.tex && rec.tex !== mesh.material.userData.origMap) rec.tex.dispose(); rec.tex = recolourTexture(rec, av); }
-      set(mesh, rec.tex, '#ffffff'); }
-  } else {
-    const P = rec.parts, ref = new THREE.Color('#e9c3a6'), sk = new THREE.Color(av.skin);
-    const tint = new THREE.Color(Math.min(1, sk.r / ref.r), Math.min(1, sk.g / ref.g), Math.min(1, sk.b / ref.b));
-    ['Wolf3D_Body','Wolf3D_Head'].forEach(n => P[n] && set(P[n], clean ? null : P[n].material.userData.origMap, clean ? CLEAN : tint));
-    set(P.Wolf3D_Outfit_Top, null, clean ? CLEAN : av.top);
-    set(P.Wolf3D_Outfit_Bottom, null, clean ? CLEAN : av.bottom);
-    if(P.Wolf3D_Outfit_Footwear) set(P.Wolf3D_Outfit_Footwear, clean ? null : P.Wolf3D_Outfit_Footwear.material.userData.origMap, clean ? CLEAN : '#ffffff');
-    if(P.Wolf3D_Beard){ P.Wolf3D_Beard.visible = !clean && av.acc; set(P.Wolf3D_Beard, P.Wolf3D_Beard.material.userData.origMap, av.hair); }
-  }
-}
+function applyAvatar(){}
 function paint(focus){
   const base = 0, hot = 1;
   (V.surfaces || []).forEach(({mesh, regions}) => { const col = mesh.geometry.attributes.color, n = col.count;
@@ -188,7 +171,8 @@ function cableTower(h){
 }
 function link(mesh, a, b){ const d = b.clone().sub(a), len = d.length(); mesh.position.copy(a).addScaledVector(d, 0.5); mesh.scale.set(1, Math.max(len, 0.001), 1); mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize()); }
 function clearGroup(g){ while(g.children.length) g.remove(g.children[0]); }
-function setupDemo(name){
+function setupDemo(name){ try { setupDemo_(name); } catch(e){ console.warn('demo setup failed', e); if(V.body === 'custom'){ V.pending = name; customFailed(); } } }
+function setupDemo_(name){
   const ex = EX[name], eq = ex.eq || {}, R = V.rt;
   V.cur = name; V.A = expandPose(ex.a); V.B = expandPose(ex.b); V.t = 0; V.anim = ex.speed || 1;
   paint(ex.f);
@@ -277,7 +261,7 @@ function openDemo(name){
   $('#v-drag').textContent = t('v_drag');
   $('#v-play').textContent = t('play'); $('#v-slow').textContent = t('slow');
   $$('[data-cam]').forEach(b => b.textContent = t(b.dataset.cam));
-  if(!V.ready || V.body !== avatar().body){ V.pending = name; loadModel(avatar().body); } else { applyAvatar(); setupDemo(name); }
+  if(!V.ready || V.body !== avatar().body){ V.pending = name; loadModel(avatar().body); } else setupDemo(name);
   V.playing = true; V.speed = 1; $('#v-slow').setAttribute('aria-pressed', 'false');
   if(!V.loop){ V.last = performance.now(); V.loop = requestAnimationFrame(frame); }
 }
@@ -293,8 +277,10 @@ function frame(now){
     const ph = (1 - Math.cos(V.t * Math.PI * 2 / 2.8)) / 2;
     const ex = EX[V.cur] || {};
     if(V.cur === '__avatar' && !V.dragging) V.az += dt * 0.35;
-    applyPose(V.driver, lerpPose(V.A, V.B, ph), THREE); V.rt.pose(true); V.rt.ground(ex.ground || 'min', ex.ground === 'anchor' ? V.anchor : ex.gy);
-    V.updaters.forEach(f => f());
+    try {
+      applyPose(V.driver, lerpPose(V.A, V.B, ph), THREE); V.rt.pose(true); V.rt.ground(ex.ground || 'min', ex.ground === 'anchor' ? V.anchor : ex.gy);
+      V.updaters.forEach(f => f());
+    } catch(e){ console.warn('pose failed', e); if(V.body === 'custom') customFailed(); else V.cur = null; }
   }
   const tg = V.target || new THREE.Vector3(0, 0.9, 0);
   V.camera.position.set(tg.x + Math.sin(V.az) * Math.cos(V.el) * V.camR, tg.y + Math.sin(V.el) * V.camR, tg.z + Math.cos(V.az) * Math.cos(V.el) * V.camR);

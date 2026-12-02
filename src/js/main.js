@@ -111,7 +111,7 @@ render.welcome = () => {
     const sl = $('#tw-slide'); sl.style.animation = 'none'; void sl.offsetWidth; sl.style.animation = ''; }
   else $('#tw-bg').style.backgroundImage = 'url(assets/incline.jpg)';
 };
-$$('[data-pick-lang]').forEach(b => b.addEventListener('click', () => { setLang(b.dataset.pickLang); tourStep = 1; render.welcome(); }));
+$$('[data-pick-lang]').forEach(b => b.addEventListener('click', () => { setLang(b.dataset.pickLang); tourStep = UI[LANG].tour.length + 1; render.welcome(); })); // no tour: language → account
 $('#tw-next').addEventListener('click', () => { tourStep++; render.welcome(); });
 $('#tw-back').addEventListener('click', () => { tourStep = Math.max(tourStep === 1 ? 0 : 1, tourStep - 1); render.welcome(); });
 $('#tw-skip').addEventListener('click', () => { tourStep = UI[LANG].tour.length + 1; render.welcome(); });
@@ -129,16 +129,34 @@ render.auth = () => {
   $('#a-pw').autocomplete = up ? 'new-password' : 'current-password';
   $('#a-legacy-wrap').classList.toggle('hidden', !(up && store.get(KEY)));
   $('#a-go').textContent = t(up ? 'a_go_up' : 'a_go_in'); $('#a-err').textContent = '';
+  $('#a-rules').classList.toggle('hidden', !up); checkAuth(false);
 };
 $$('[data-amode]').forEach(b => b.addEventListener('click', () => { authMode = b.dataset.amode; render.auth(); }));
+/* live validation: email format, password strength rules, confirm match */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PW_RULES = [['len', p => p.length >= 8], ['upper', p => /[A-Z]/.test(p)], ['lower', p => /[a-z]/.test(p)], ['num', p => /\d/.test(p)]];
+function checkAuth(showAll){
+  const up = authMode === 'up', email = $('#a-email').value.trim(), pw = $('#a-pw').value, pw2 = $('#a-pw2').value;
+  const emailOk = EMAIL_RE.test(email), rules = PW_RULES.map(([k, f]) => [k, f(pw)]), pwOk = rules.every(r => r[1]), matchOk = pw2 && pw === pw2;
+  const em = $('#a-email-msg'); em.textContent = (email || showAll) && !emailOk ? t('e_email') : ''; $('#a-email').setAttribute('aria-invalid', String(!!em.textContent));
+  $('#a-rules').innerHTML = rules.map(([k, ok]) => `<li class="${ok ? 'ok' : ''}">${t('pw_' + k)}</li>`).join('');
+  const m2 = $('#a-pw2-msg'); m2.className = 'fieldmsg' + (matchOk ? ' ok' : ''); m2.textContent = !up ? '' : matchOk ? t('pw_match') : (pw2 || showAll) ? t('e_pw2') : '';
+  $('#a-pw2').setAttribute('aria-invalid', String(up && !matchOk && !!(pw2 || showAll)));
+  return up ? emailOk && pwOk && matchOk : emailOk && pw.length > 0;
+}
+['#a-email','#a-pw','#a-pw2'].forEach(id => $(id).addEventListener('input', () => { $('#a-err').textContent = ''; checkAuth(false); }));
+$('#a-show').addEventListener('click', () => { const on = $('#a-pw').type === 'password'; $('#a-pw').type = $('#a-pw2').type = on ? 'text' : 'password'; $('#a-show').textContent = t(on ? 'a_hide' : 'a_show'); });
+const LOCK_KEY = 'fit-login-lock';
 $('#a-back').addEventListener('click', () => { tourStep = UI[LANG].tour.length + 1; go('welcome'); });
 $('#a-form').addEventListener('submit', async e => {
   e.preventDefault(); const err = m => { $('#a-err').textContent = t(m); };
   const email = $('#a-email').value.trim().toLowerCase(), pw = $('#a-pw').value, acc = accRead();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('e_email');
+  if (!EMAIL_RE.test(email)) { checkAuth(true); return err('e_email'); }
   if (authMode === 'up') {
     const name = $('#a-name').value.trim();
-    if (!name) return err('e_name'); if (pw.length < 6) return err('e_pw'); if (pw !== $('#a-pw2').value) return err('e_pw2');
+    if (!name) return err('e_name'); if (name.length > 30) return err('e_name_long');
+    if (!PW_RULES.every(([, f]) => f(pw))) { checkAuth(true); return err('e_pw'); }
+    if (pw !== $('#a-pw2').value) { checkAuth(true); return err('e_pw2'); }
     if (acc.users[email]) return err('e_exists');
     const salt = Array.from(crypto.getRandomValues ? crypto.getRandomValues(new Uint8Array(12)) : [Date.now() % 256], b => b.toString(16).padStart(2, '0')).join('');
     acc.users[email] = {name, salt, hash: await hashPw(pw, salt), created: today()}; acc.current = email; accWrite(acc);
@@ -148,8 +166,13 @@ $('#a-form').addEventListener('submit', async e => {
     $('#a-pw').value = $('#a-pw2').value = '';
     onbStep = 1; go('onb'); openAvatar(true);
   } else {
+    let lock = {}; try { lock = JSON.parse(store.get(LOCK_KEY)) || {}; } catch (x) {}
+    const L = lock[email] || {n: 0, until: 0};
+    if (L.until > Date.now()) return err('e_locked'), $('#a-err').textContent = t('e_locked', {s: Math.ceil((L.until - Date.now()) / 1000)});
     const u = acc.users[email]; if (!u) return err('e_nouser');
-    if (await hashPw(pw, u.salt) !== u.hash) return err('e_badpw');
+    if (await hashPw(pw, u.salt) !== u.hash) { L.n++; if (L.n >= 5) { L.until = Date.now() + 30000; L.n = 0; } lock[email] = L; store.set(LOCK_KEY, JSON.stringify(lock));
+      return L.until > Date.now() ? ($('#a-err').textContent = t('e_locked', {s: 30})) : err('e_badpw'); }
+    delete lock[email]; store.set(LOCK_KEY, JSON.stringify(lock));
     acc.current = email; accWrite(acc); state = loadState(email); $('#a-pw').value = ''; try { forgetBody('custom'); } catch (x) {}
     toast(t('hi', {n: u.name})); go(state.onboarded ? 'home' : 'onb');
   }
@@ -157,50 +180,45 @@ $('#a-form').addEventListener('submit', async e => {
 function signOut(){ try { forgetBody('custom'); } catch (e) {} const acc = accRead(); acc.current = null; accWrite(acc); state = normalize({}); state.user = null; tourStep = UI[LANG].tour.length + 1; closeDemo(); go('welcome'); }
 function deleteAccount(){ const acc = accRead(), e = state.user?.email; if (e) { delete acc.users[e]; store.del(DATA(e)); try { avatarFile.del(); forgetBody('custom'); } catch (x) {} } acc.current = null; accWrite(acc); state = normalize({}); state.user = null; toast(t('deleted')); tourStep = UI[LANG].tour.length + 1; go('welcome'); }
 
-/* ================= avatar designer (uses the 3D viewer) ================= */
-const AV_OPTS = {skin:['#f3d5c0','#e2b796','#c68c5e','#a1663d','#7a4a2a','#4f2f1c'], hair:['#1d1a18','#3b2417','#6b4226','#8a3b22','#c9a66b','#9a9a9a'],
-  top:['#f4f4f2','#c9ccd2','#2a2d33','#e8a2b6','#9db59a','#ff6a2b'], bottom:['#1f2228','#3a4350','#1f3a5f','#cdbfa8','#5d6b4a','#e8a2b6']};
-let avFirst = false, avDraft = null;
+/* ================= avatar (uses the 3D viewer): simple studio mannequin, or the user's own Avaturn avatar ================= */
+const AVATURN_URL = 'https://hub.avaturn.me';
+let avFirst = false, avDraft = null, avHasFile = false;
 function openAvatar(first){
-  avFirst = !!first; avDraft = Object.assign({}, avatar(), {clean:false});
-  if (!state.avatar) avDraft.body = state.profile?.sex === 'm' ? 'male' : avDraft.body;
+  avFirst = !!first; avDraft = {body: avatar().body};
   const vw = $('#viewer'); vw.classList.remove('hidden'); vw.classList.add('avmode'); document.body.style.overflow = 'hidden';
   $('#av-panel').classList.remove('hidden'); vw.querySelector('.vbot:not(#av-panel)').classList.add('hidden');
   $('#v-title').textContent = t('av_title'); $('#v-sub').textContent = t('av_sub'); $('#v-drag').textContent = t('v_drag');
   $('#av-skip').classList.toggle('hidden', !first);
+  avatarFile.get().then(b => { avHasFile = !!b; drawAvatarPanel(); }).catch(() => {});
   drawAvatarPanel(); previewAvatar();
   if (!V.loop) { V.last = performance.now(); V.loop = requestAnimationFrame(frame); }
 }
 function drawAvatarPanel(){
-  $$('[data-avbody]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.avbody === avDraft.body)));
-  $$('#av-panel [data-av]').forEach(row => { const k = row.dataset.av;
-    row.innerHTML = AV_OPTS[k].map(c => `<button type="button" style="background:${c}" data-c="${c}" aria-label="${c}" aria-pressed="${avDraft[k] === c}"></button>`).join(''); });
-  const custom = avDraft.body === 'custom';
-  $$('#av-panel .avcol').forEach(r => r.classList.toggle('hidden', custom));
-  $('#av-hair-row').classList.toggle('hidden', custom || avDraft.body === 'male');
-  $('#av-import-row').classList.toggle('hidden', custom); $('#av-custom-row').classList.toggle('hidden', !custom);
-  $('#av-acc-lbl').textContent = t(avDraft.body === 'male' ? 'av_acc_m' : 'av_acc_f'); $('#av-acc').checked = !!avDraft.acc;
+  $$('[data-avopt]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.avopt === avDraft.body)));
+  $('#av-custom-row').classList.toggle('hidden', !avHasFile);
+  $('#av-use').classList.toggle('hidden', !avHasFile || avDraft.body === 'custom');
 }
 function previewAvatar(){ window.__avPreview = avDraft; V.pending = '__avatar';
   if (V.bodies?.[avDraft.body]?.ready) { V.wantBody = avDraft.body; useBody(avDraft.body); } else loadModel(avDraft.body); }
-function closeAvatar(){ const vw = $('#viewer'); vw.classList.remove('avmode'); $('#av-panel').classList.add('hidden'); vw.querySelector('.vbot:not(#av-panel)').classList.remove('hidden'); $('#v-sub').textContent = ''; window.__avPreview = null; closeDemo(); }
+function closeAvatar(){ const vw = $('#viewer'); vw.classList.remove('avmode'); $('#av-panel').classList.add('hidden'); vw.querySelector('.vbot:not(#av-panel)').classList.remove('hidden'); $('#v-sub').textContent = ''; window.__avPreview = null; V.onCustomFail = null; closeDemo(); }
 $('#av-panel').addEventListener('click', e => {
-  const sw = e.target.closest('[data-c]'), bd = e.target.closest('[data-avbody]');
-  if (sw) avDraft[sw.closest('[data-av]').dataset.av] = sw.dataset.c;
-  else if (bd) avDraft.body = bd.dataset.avbody; else return;
-  drawAvatarPanel(); previewAvatar(); });
-$('#av-acc').addEventListener('change', e => { avDraft.acc = e.target.checked; previewAvatar(); });
+  const o = e.target.closest('[data-avopt]'); if (!o || e.target.closest('a,label,button:not([data-avopt])')) return;
+  if (o.dataset.avopt === 'custom' && !avHasFile) return; // nothing imported yet: use the buttons inside the card
+  avDraft.body = o.dataset.avopt; drawAvatarPanel(); previewAvatar(); });
+$('#av-use').addEventListener('click', () => { avDraft.body = 'custom'; drawAvatarPanel(); previewAvatar(); });
+$('#av-avaturn').href = AVATURN_URL;
 $('#av-file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (f.size > 60e6) return toast(t('av_big'));
+  if (!/\.glb$/i.test(f.name) && f.type !== 'model/gltf-binary') return toast(t('av_bad'));
+  if (f.size > 80e6) return toast(t('av_big'));
   try { await avatarFile.set(await f.arrayBuffer()); } catch (x) { return toast(t('storage_fail')); }
-  forgetBody('custom'); avDraft.body = 'custom'; stageMsg(t('av_loading'));
-  V.onCustomFail = () => { toast(t('av_bad')); avatarFile.del().catch(() => {}); avDraft.body = 'female'; drawAvatarPanel(); previewAvatar(); };
+  avHasFile = true; forgetBody('custom'); avDraft.body = 'custom';
+  V.onCustomFail = () => { avDraft.body = 'simple'; avHasFile = false; avatarFile.del().catch(() => {}); drawAvatarPanel(); };
   drawAvatarPanel(); previewAvatar(); });
-$('#av-remove').addEventListener('click', () => { avatarFile.del().catch(() => {}); forgetBody('custom'); avDraft.body = 'female'; drawAvatarPanel(); previewAvatar(); });
-$('#av-save').addEventListener('click', () => { state.avatar = Object.assign({}, avDraft, {clean:false}); persist(); toast(t('av_saved')); closeAvatar(); });
-$('#av-skip').addEventListener('click', () => { state.avatar = Object.assign({}, avDraft, {clean:true}); persist(); closeAvatar(); });
-$('#v-close').addEventListener('click', () => { if ($('#viewer').classList.contains('avmode')) { if (avFirst && !state.avatar) { state.avatar = Object.assign({}, avDraft, {clean:true}); persist(); } closeAvatar(); } });
+$('#av-remove').addEventListener('click', () => { avatarFile.del().catch(() => {}); forgetBody('custom'); avHasFile = false; avDraft.body = 'simple'; drawAvatarPanel(); previewAvatar(); });
+$('#av-save').addEventListener('click', () => { state.avatar = {body: avDraft.body}; persist(); toast(t('av_saved')); closeAvatar(); });
+$('#av-skip').addEventListener('click', () => { state.avatar = {body:'simple'}; persist(); closeAvatar(); });
+$('#v-close').addEventListener('click', () => { if ($('#viewer').classList.contains('avmode')) { if (avFirst && !state.avatar) { state.avatar = {body:'simple'}; persist(); } closeAvatar(); } });
 
 /* ================= onboarding ================= */
 let onbStep = 1;
@@ -232,6 +250,8 @@ $('#o-next').addEventListener('click', () => {
 });
 
 /* ================= matching ================= */
+const accents = c => { const m = (c.bg.match(/#[0-9a-f]{6}/gi) || ['#5D7086','#1C2430']); return [m[0] + '99', (m[1] || m[0]) + '66']; };
+const domainOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
 function scorePlans(){
   const p = prof(); const goal = p.goal === 'health' ? 'lean' : p.goal; const out = {};
   for (const [id, P] of Object.entries(PLANS)) { if (P.imported) continue;
@@ -243,18 +263,18 @@ render.match = () => {
   const sc = scorePlans();
   const list = CREATORS.map(c => ({...c, pct: sc[c.plan] ?? 50})).sort((a, b) => b.pct - a.pct);
   $('#m-head').textContent = matchFrom === 'onb' ? t('for_you') : t('all_creators');
-  $('#m-cards').innerHTML = list.map(c => { const P = PLANS[c.plan], on = state.plan === c.plan && state.follows.includes(c.id);
-    return `<article class="mcard" style="background:${c.bg}"><div class="photo" style="position:absolute;inset:0;background:transparent"><div class="img" style="background-image:url(${CREATOR_IMG[c.id] || ''});opacity:.35;mix-blend-mode:luminosity"></div></div>
-      <div class="bigini">${esc(c.ini)}</div>
-      <div style="position:absolute;left:0;right:0;bottom:0;height:62%;background:linear-gradient(180deg,rgba(28,36,48,0),rgba(28,36,48,.8) 45%,rgba(28,36,48,.96))"></div>
-      <div class="in">
-        <div class="row" style="flex-wrap:wrap;gap:8px"><span class="chip" style="background:var(--ember);color:#fff">★ ${t('match', {p: c.pct})}</span><span class="chip gdark">${t('unofficial')}</span></div>
-        <h1 class="hero" style="font-size:40px;margin:14px 0 4px">${esc(c.name.split(' ').slice(0, -1).join(' ') || c.name)} <b>${esc(c.name.split(' ').slice(-1)[0])}</b></h1>
-        <div style="opacity:.75;font-size:13px">${esc(c.handle)} · ${esc(L(c.title))}</div>
-        <p style="opacity:.9;font-size:14px;margin:10px 0">${esc(L(c.why))}</p>
-        <div class="row" style="flex-wrap:wrap;gap:8px"><span class="meta">${P.icon} ${esc(L(P.name))}</span><span class="meta">${t('per_week', {d: P.days})}</span><span class="meta">${P.lv.map(x => t(x)).join(' / ')}</span></div>
-        <div class="row" style="margin-top:16px"><button type="button" class="pill frost" style="flex:1" data-follow="${c.id}">${on ? t('following') : t('follow', {n: esc(L(P.name))})}</button><a class="circ gdark" style="width:54px;height:54px" href="${c.off}" target="_blank" rel="noopener" aria-label="${t('official')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a></div>
-      </div></article>`; }).join('');
+  $('#m-cards').innerHTML = list.map(c => { const P = PLANS[c.plan], on = state.plan === c.plan && state.follows.includes(c.id), [a1, a2] = accents(c);
+    const parts = c.name.split(' '), last = parts.pop();
+    return `<article class="mcard ed" style="--acc1:${a1};--acc2:${a2}"><div class="page">
+      <div class="row" style="flex-wrap:wrap;gap:8px"><span class="chip" style="background:var(--ember);color:#fff">★ ${t('match', {p: c.pct})}</span><span class="chip gdark">${t('unofficial')}</span></div>
+      <h1 class="name">${esc(parts.join(' '))}<b>${esc(last)}</b></h1>
+      <div class="role">${esc(c.handle)} · ${esc(L(c.title))}</div>
+      <p class="quote">${esc(L(c.why))}</p>
+      <div class="facts"><div><small>${t('f_plan')}</small><b>${P.icon} ${esc(L(P.name))}</b></div><div><small>${t('f_days')}</small><b>${t('per_week', {d: P.days})}</b></div><div><small>${t('f_level')}</small><b>${P.lv.map(x => t(x)).join(' / ')}</b></div></div>
+      <div style="flex:1;min-height:18px"></div>
+      <a class="src" href="${esc(c.off)}" target="_blank" rel="noopener"><span><small>${t('f_official')}</small><b>${esc(L(c.offL) || domainOf(c.off))}</b> <span style="opacity:.55;font-size:13px">· ${esc(domainOf(c.off))}</span></span><span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span></a>
+      <div class="row" style="margin-top:14px;gap:10px"><a class="pill frost" style="flex:1;text-align:center;white-space:nowrap;padding-left:10px;padding-right:10px" href="${esc(c.off)}" target="_blank" rel="noopener">${t('visit_site')} ↗</a><button type="button" class="pill ghost" style="flex:1;color:#fff;border-color:rgba(255,255,255,.45)" data-follow="${c.id}" style="white-space:nowrap">${on ? t('following') : t('follow_similar')}</button></div>
+    </div></article>`; }).join('');
   const cards = $('#m-cards'); cards.scrollLeft = 0;
   const upd = () => { const i = Math.round(cards.scrollLeft / Math.max(1, cards.clientWidth)); $('#m-pos').textContent = `${i + 1} / ${list.length}`; };
   cards.onscroll = upd; upd();
@@ -287,7 +307,8 @@ render.home = () => {
     : `<div class="ov" style="background:linear-gradient(135deg,#5D7086,#2E3B4C)"></div><div class="in"><div style="font-size:15px">${t('today')}</div><div style="font-size:26px;margin:14px 0 6px">${t('rest_day')}</div><p style="opacity:.8;font-size:14px;margin:0">${t('rest_day_d')}</p></div>`;
   const sw = $('#h-swipe'); if (sw) bindSwipe(sw, () => { selDate = today(); go('workout'); });
   const sc = scorePlans();
-  const tiles = CREATORS.map(c => ({...c, pct: sc[c.plan] ?? 50})).sort((a, b) => b.pct - a.pct).map(c => `<button type="button" class="tile sq" data-creator="${c.id}"><span class="grad" style="background:${c.bg}"></span><span class="ini">${esc(c.ini)}</span><span class="scrim"></span><span class="meta m">${t('match', {p: c.pct})}</span><span class="txt"><b style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</b><span style="font-size:12px;opacity:.8">${esc(L(PLANS[c.plan].name))}</span></span></button>`);
+  const tiles = CREATORS.map(c => ({...c, pct: sc[c.plan] ?? 50})).sort((a, b) => b.pct - a.pct).map(c => { const [a1] = accents(c), parts = c.name.split(' '), last = parts.pop();
+    return `<button type="button" class="tile sq ed2" data-creator="${c.id}" style="--acc1:${a1.slice(0, 7)}"><span class="meta" style="align-self:flex-start;margin-top:6px">${t('match', {p: c.pct})}</span><span><span class="nm">${esc(parts.join(' '))}<b>${esc(last)}</b></span><span style="display:block;font-size:12px;opacity:.75;margin-top:6px">${esc(L(PLANS[c.plan].name))}</span><span class="dm" style="display:block;margin-top:8px">↗ ${esc(domainOf(c.off))}</span></span></button>`; });
   const imp = state.imports.map(im => `<button type="button" class="tile sq" data-imp="${im.id}"><span class="grad" style="background:linear-gradient(160deg,#AEBBCB,#4E5F73)"></span><span class="ini">📥</span><span class="scrim"></span><span class="meta m">${t('imp_mine')}</span><span class="txt"><b style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(im.creator || im.name)}</b><span style="font-size:12px;opacity:.8">${esc(im.name)}</span></span></button>`);
   const add = `<button type="button" class="tile sq glass" data-go="import" style="color:var(--ink);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center"><span class="circ" style="background:var(--ink);color:#fff;font-size:22px">＋</span><b style="font-weight:600">${t('imp_entry')}</b><span class="mut3">${t('imp_entry_d')}</span></button>`;
   $('#h-rail').innerHTML = [...imp, ...tiles, add].join('');

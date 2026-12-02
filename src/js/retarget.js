@@ -45,6 +45,7 @@ function makeRetarget(THREE, model, R){
     model.updateMatrixWorld(true);
     order.forEach(n => {
       const b = bones[n], s = src[n];
+      if(!b) return;
       if(!s) { b.updateMatrixWorld(true); return; }
       s[0].getWorldQuaternion(tq);
       if(s[1]) tq.multiply(s[1]);
@@ -57,9 +58,17 @@ function makeRetarget(THREE, model, R){
     fingers.forEach(f => { const left = f.name.includes('Left'), w = rest.get(f).w; const c = w.clone().invert().multiply(qz(left ? -curl : curl)).multiply(w); f.quaternion.copy(rest.get(f).q).multiply(c); });
     model.updateMatrixWorld(true);
   }
-  function world(n){ return bones[n].getWorldPosition(new THREE.Vector3()); }
+  // end bones are optional (Avaturn, many Blender exports): fall back to the nearest real bone
+  const FALLBACK = {HeadTop_End:['Head', 0.2], LeftToe_End:['LeftToeBase', 0.05], RightToe_End:['RightToeBase', 0.05], LeftToeBase:['LeftFoot', 0.1], RightToeBase:['RightFoot', 0.1]};
+  ['HeadTop_End','LeftToe_End','RightToe_End','LeftToeBase','RightToeBase'].forEach(n => { if(!bones[n]) bones[n] = null; });
+  function world(n){
+    if(bones[n]) return bones[n].getWorldPosition(new THREE.Vector3());
+    const f = FALLBACK[n]; if(!f) return bones.Hips.getWorldPosition(new THREE.Vector3());
+    const p = world(f[0]); const b = bones[f[0]] || bones.Hips; const q = b.getWorldQuaternion(new THREE.Quaternion());
+    return p.add(new THREE.Vector3(0, f[1], 0).applyQuaternion(q));
+  }
   const MARK = [['HeadTop_End',0.02],['Head',0.1],['Spine2',0.12],['Hips',0.1],['LeftHand',0.04],['RightHand',0.04],['LeftForeArm',0.05],['RightForeArm',0.05],
-    ['LeftLeg',0.06],['RightLeg',0.06],['LeftFoot',0.08],['RightFoot',0.08],['LeftToeBase',0.0],['RightToeBase',0.0],['LeftToe_End',0.0],['RightToe_End',0.0]];
+    ['LeftLeg',0.06],['RightLeg',0.06],['LeftFoot',0.08],['RightFoot',0.08],['LeftToeBase',0.0],['RightToeBase',0.0],['LeftToe_End',0.0],['RightToe_End',0.0]].filter(([n]) => bones[n] || FALLBACK[n]);
   function ground(mode, target){
     model.position.set(0, 0, 0); model.updateMatrixWorld(true);
     if(mode === 'anchor'){ // keep the upper back pinned (e.g. on the hip-thrust bench) so the body pivots around it

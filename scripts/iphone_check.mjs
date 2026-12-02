@@ -11,8 +11,7 @@ let n = 0; const shot = async name => { await pg.waitForTimeout(400); await pg.s
 const tap = sel => pg.locator(sel).first().click();
 await pg.goto('http://localhost:8080/index.html');
 await shot('language');
-await tap('[data-pick-lang=en]'); await shot('tour');
-await tap('#tw-skip'); await shot('welcome');
+await tap('[data-pick-lang=en]'); await shot('welcome');
 await tap('#w-signup');
 await pg.fill('#a-name', 'Elaine'); await pg.fill('#a-email', 'elaine@test.com'); await pg.fill('#a-pw', 'secret1'); await pg.fill('#a-pw2', 'secret1');
 await shot('signup');

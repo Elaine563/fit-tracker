@@ -37,9 +37,8 @@ assert 'cdnjs' not in html and 'jsdelivr' not in html and 'fonts.googleapis' not
 shutil.copytree(SRC / 'assets', OUT / 'assets')
 shutil.copytree(SRC / 'vendor', OUT / 'vendor')
 
-glb = base64.b64encode((SRC / 'models' / 'female.glb').read_bytes()).decode()
-mask = base64.b64encode((SRC / 'models' / 'female-regions.png').read_bytes()).decode()
-(OUT / 'human-model.js').write_text(f'window.HUMAN_B64="{glb}";window.HUMAN_MASK="data:image/png;base64,{mask}";')
+glb = base64.b64encode((SRC / 'models' / 'simple.glb').read_bytes()).decode()
+(OUT / 'human-model.js').write_text(f'window.HUMAN_B64="{glb}";')
 
 # ---------- installable web app (iPhone "Add to Home Screen", Android Chrome install) ----------
 shutil.copytree(SRC / 'icons', OUT / 'icons')  # made by scripts/make_icons.py (same mark as the Android launcher icon)

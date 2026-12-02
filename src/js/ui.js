@@ -22,7 +22,7 @@ const UI = {
   backup_hint:'Data lives only in this browser. Copy a backup before switching devices; importing replaces everything.', copy:'Copy', import:'Import & replace', copied:'Copied', sel_copy:'Selected — copy it manually', imported:'Imported', bad_json:'Invalid backup',
   c_title:'Share', c_sub:'Your latest workout as a share card. Copy the text and post it anywhere.', c_copy:'Copy share text', c_friends:'Friends & leaderboards', c_friends_note:'Coming later — they need online accounts, and this app keeps everything on your device for now.', c_none:'Finish a workout to create your first share card.',
   e_title:'Edit program', e_add:'Add exercise', e_save:'Save program', e_saved:'Program saved', e_reset_done:'Day reset to the original', e_tip:'About {n} sets for {m} this week — above the common 10–20 per muscle. Watch recovery.', e_sets:'Sets', e_reps:'Reps',
-  credit:'3D figures: Mixamo "Michelle" and the Ready Player Me sample avatar (three.js examples). Programs are similar-style versions built from published training principles, not creators\' official programs. Check with a professional if you have an injury.', storage_fail:'This browser can\'t save data — copy a backup from Profile.',
+  credit:'3D figure: Mixamo X Bot (three.js examples); your own avatar if you import one. Programs are similar-style versions built from published training principles, not creators\' official programs. Check with a professional if you have an injury.', storage_fail:'This browser can\'t save data — copy a backup from Profile.',
   v_drag:'Drag to rotate', play:'Pause', resume:'Play', slow:'Slow-mo', front:'Front', side:'Side', back:'Back', loading:'Loading 3D model…', load_fail:'Couldn\'t load the 3D model. Check your connection and try again.',
   weekday:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], wd1:['S','M','T','W','T','F','S']},
  zh:{w_title:'跟着<b>高手</b>练，<br>练出<b>更好</b>的自己。', w_sub:'抄高手的课表，记下每一组。', w_body:'照着健身博主的思路训练，每组都有记录，每个动作都能看 3D 示范。', w_tour:'看看 3D 示范 ▶', w_start:'开始',
@@ -42,7 +42,7 @@ const UI = {
   backup_hint:'数据只存在这个浏览器里。换设备前先复制备份；导入会覆盖当前账号的所有数据。', copy:'复制', import:'导入并覆盖', copied:'已复制', sel_copy:'已选中，请手动复制', imported:'导入成功', bad_json:'备份内容格式不对',
   c_title:'分享', c_sub:'把最近一次训练做成卡片，复制文字发朋友圈或小红书。', c_copy:'复制分享文字', c_friends:'好友和排行榜', c_friends_note:'敬请期待。这项功能需要联网账号，目前数据都只存在你的设备上。', c_none:'练完一次就能生成分享卡片。',
   e_title:'调整课表', e_add:'加动作', e_save:'保存', e_saved:'课表已更新', e_reset_done:'这一天已恢复成原版', e_tip:'这周{m}一共约 {n} 组，超过常见建议的 10–20 组，注意恢复。', e_sets:'组数', e_reps:'次数',
-  credit:'3D 人物：Mixamo「Michelle」与 Ready Player Me 示例模型（均来自 three.js 示例）。课表是参考公开训练原则整理的同类风格版本，并非博主官方课表。如有伤病，请先咨询专业人士。', storage_fail:'浏览器存不了数据，请到“我的”里复制一份备份。',
+  credit:'3D 人物：Mixamo X Bot（three.js 示例）；导入后使用你自己的形象。课表是参考公开训练原则整理的同类风格版本，并非博主官方课表。如有伤病，请先咨询专业人士。', storage_fail:'浏览器存不了数据，请到“我的”里复制一份备份。',
   v_drag:'拖动可旋转', play:'暂停', resume:'播放', slow:'慢放', front:'正面', side:'侧面', back:'背面', loading:'3D 模型加载中…', load_fail:'3D 模型没加载出来，检查下网络再试试。',
   weekday:['周日','周一','周二','周三','周四','周五','周六'], wd1:['日','一','二','三','四','五','六']}
 };
@@ -79,3 +79,19 @@ Object.assign(UI.zh, {tw_skip:'跳过', tw_back:'上一步', tw_next:'下一步'
   av_acc_f:'眼镜和耳机', av_acc_m:'胡子', av_save:'保存形象', av_skip:'跳过，用简洁形象', av_saved:'形象已保存'});
 Object.assign(UI.en, {av_import:'Use a realistic avatar of yourself', av_import_d:'Make one from a selfie on <b>Avaturn</b> (avaturn.me) or <b>MetaPerson Creator</b> (avatarsdk.com), export it as a <b>GLB</b> file, then choose it here.', av_choose:'Choose .glb', av_custom:'Using your imported avatar', av_remove:'Remove', av_bad:'Couldn\'t use this file. It needs a rigged humanoid GLB (e.g. exported from Avaturn).', av_big:'That file is too large (max 60 MB)', av_loading:'Loading your avatar…'});
 Object.assign(UI.zh, {av_import:'用你自己的真人形象', av_import_d:'在 <b>Avaturn</b>（avaturn.me）或 <b>MetaPerson Creator</b>（avatarsdk.com）上传一张自拍生成形象，导出为 <b>GLB</b> 文件，再在这里选择。', av_choose:'选择 .glb', av_custom:'正在使用你导入的形象', av_remove:'移除', av_bad:'这个文件用不了，需要带骨骼的人形 GLB（比如 Avaturn 导出的）。', av_big:'文件太大了（最多 60 MB）', av_loading:'正在加载你的形象…'});
+Object.assign(UI.en, {av_title:'Choose your avatar', av_sub:'Used in every 3D demo.', av_simple:'Simple', av_simple_d:'A clean studio figure, so you can focus on the movement.',
+  av_real:'Realistic — made from your selfie', av_real_d:'Create a lifelike avatar of yourself with Avaturn (free), then import it here.',
+  av_step1:'Tap <b>Open Avaturn</b>, take a selfie and style your avatar.', av_step2:'Tap the <b>download</b> icon and save the <b>.glb</b> file.', av_step3:'Come back and tap <b>Import .glb</b>.',
+  av_open:'Open Avaturn', av_choose:'Import .glb', av_custom:'Your avatar is imported', av_use:'Use it', av_remove:'Remove', av_save:'Save', av_skip:'Skip for now',
+  av_bad:'Couldn\'t use that file. Export a .glb from Avaturn and try again — showing the simple avatar for now.', av_loading:'Loading your avatar…', av_saved:'Avatar saved'});
+Object.assign(UI.zh, {av_title:'选择你的形象', av_sub:'所有 3D 示范都会用这个形象。', av_simple:'简洁', av_simple_d:'干净的模特造型，专心看动作。',
+  av_real:'真人形象（用自拍生成）', av_real_d:'用 Avaturn 免费生成一个像你本人的形象，再导入进来。',
+  av_step1:'点<b>打开 Avaturn</b>，拍一张自拍并调整造型。', av_step2:'点<b>下载</b>图标，保存 <b>.glb</b> 文件。', av_step3:'回到这里，点<b>导入 .glb</b>。',
+  av_open:'打开 Avaturn', av_choose:'导入 .glb', av_custom:'已导入你的形象', av_use:'使用', av_remove:'移除', av_save:'保存', av_skip:'先跳过',
+  av_bad:'这个文件用不了。请从 Avaturn 导出 .glb 再试一次，现在先用简洁形象。', av_loading:'正在加载你的形象…', av_saved:'形象已保存'});
+Object.assign(UI.en, {a_show:'Show', a_hide:'Hide', pw_len:'At least 8 characters', pw_upper:'One uppercase letter', pw_lower:'One lowercase letter', pw_num:'One number', pw_match:'Passwords match',
+  e_pw:'Password doesn\'t meet all the rules', e_name_long:'Name is too long (max 30)', e_locked:'Too many wrong tries. Try again in {s}s.'});
+Object.assign(UI.zh, {a_show:'显示', a_hide:'隐藏', pw_len:'至少 8 位', pw_upper:'包含大写字母', pw_lower:'包含小写字母', pw_num:'包含数字', pw_match:'两次密码一致',
+  e_pw:'密码还没满足全部要求', e_name_long:'昵称太长了（最多 30 字）', e_locked:'错误次数太多，请 {s} 秒后再试。'});
+Object.assign(UI.en, {f_plan:'Similar plan', f_days:'Schedule', f_level:'Level', f_official:'Official source', visit_site:'Official site', follow_similar:'Follow plan'});
+Object.assign(UI.zh, {f_plan:'同类课表', f_days:'频率', f_level:'难度', f_official:'官方来源', visit_site:'官方网站', follow_similar:'跟练'});
